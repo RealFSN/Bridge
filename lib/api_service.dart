@@ -13,6 +13,10 @@ class ApiService {
 
   WebSocketChannel? _wsChannel;
 
+  //  **** مفاتيح  API
+  static const String _geminiKey = "YOUR_GEMINI_API_KEY";
+  static const String _openAiKey = "YOUR_OPENAI_API_KEY";
+
   // ---------------------------------------------------------
   // FUNCTION 1: Fetch Sign Languages
   // ---------------------------------------------------------
@@ -86,5 +90,64 @@ class ApiService {
   void stopTranslationStream() {
     _wsChannel?.sink.close();
     _wsChannel = null;
+  }
+
+  // ---------------------------------------------------------
+  // NEW FUNCTION 3: تحويل الصوت إلى نص (OpenAI Whisper)
+  // ---------------------------------------------------------
+  Future<String> speechToText(String audioPath) async {
+    final url = Uri.parse("https://api.openai.com/v1/audio/transcriptions");
+    
+    var request = http.MultipartRequest("POST", url)
+      ..headers["Authorization"] = "Bearer $_openAiKey"
+      ..fields["model"] = "whisper-1"
+      ..files.add(await http.MultipartFile.fromPath('file', audioPath));
+
+    try {
+      final streamedResponse = await request.send();
+      final response = await http.Response.fromStream(streamedResponse);
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body)['text'];
+      } else {
+        throw "فشل تحويل الصوت: ${response.statusCode}";
+      }
+    } catch (e) {
+      throw "خطأ في اتصال Whisper: $e";
+    }
+  }
+
+  // ---------------------------------------------------------
+  // NEW FUNCTION 4: الترجمة إلى لغة الإشارة (Google Gemini)
+  // ---------------------------------------------------------
+  Future<String> translateToSignGloss(String text, String targetLang) async {
+    final url = Uri.parse("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$_geminiKey");
+
+    // الـ Prompt لتحويل النص إلى كلمات مفتاحية (Gloss)
+    final prompt = "Translate this text to $targetLang sign language gloss. "
+                   "Provide ONLY the keywords separated by dashes, no full sentences: $text";
+
+    final body = {
+      "contents": [{
+        "parts": [{"text": prompt}]
+      }]
+    };
+
+    try {
+      final response = await http.post(
+        url,
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode(body),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data['candidates'][0]['content']['parts'][0]['text'].toString().trim();
+      } else {
+        throw "خطأ في Gemini: ${response.statusCode}";
+      }
+    } catch (e) {
+      throw "خطأ في اتصال Gemini: $e";
+    }
   }
 }
