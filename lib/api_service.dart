@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
@@ -86,5 +87,42 @@ class ApiService {
   void stopTranslationStream() {
     _wsChannel?.sink.close();
     _wsChannel = null;
+  }
+  
+  Future<String?> uploadVideo(String videoPath, String lang) async {
+    final String endpoint = "$_httpBaseUrl/upload-video/$lang";
+    
+    try {
+      final File videoFile = File(videoPath);
+      if (!await videoFile.exists()) {
+        print("Error: Video file not found at $videoPath");
+        return null;
+      }
+      
+      var request = http.MultipartRequest("POST", Uri.parse(endpoint));
+      
+      var multipartFile = await http.MultipartFile.fromPath("file",  videoFile.path);
+      request.files.add(multipartFile);
+      
+      var streamedResponse = await request.send();
+      var response = await http.Response.fromStream(streamedResponse);
+      
+      if (response.statusCode == 200) {
+        var jsonResponse = jsonDecode(response.body);   
+        if (jsonResponse.containsKey("data")) {
+          return jsonResponse['data'].toString();
+        }
+        else {
+          print("Warning: API succeeded but no 'data' key was found in the response.");
+          return response.body;
+        }
+      } else {
+        print("API Error: ${response.statusCode} - ${response.body}");
+        return null;
+      }
+    } catch (e) {
+      print("Exception during video translation request: $e");
+      return null;
+    }
   }
 }
