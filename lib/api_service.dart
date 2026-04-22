@@ -121,7 +121,7 @@ class ApiService {
   // NEW FUNCTION 4: الترجمة إلى لغة الإشارة (Google Gemini)
   // ---------------------------------------------------------
   Future<String> translateToSignGloss(String text, String targetLang) async {
-    final url = Uri.parse("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$_geminiKey");
+    final url = Uri.parse("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-Flash Lite:generateContent?key=$_geminiKey");
 
     // الـ Prompt لتحويل النص إلى كلمات مفتاحية (Gloss)
     final prompt = "Translate this text to $targetLang sign language gloss. "
