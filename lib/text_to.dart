@@ -12,7 +12,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'dart:io';
-
+import 'package:bridge1/translation_engine.dart';
 class VoiceTextToSignPage extends StatefulWidget {
   const VoiceTextToSignPage({super.key});
   @override
@@ -23,7 +23,7 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
   static const Color primaryColor = Color(0xFF00A896);
   static const Color secondaryBg = Color(0xFFF0FAFA);
 
-  final String _backendUrl = "http://192.168.1.10:8000/process-audio";
+  final TranslationEngine _engine = TranslationEngine();
 
   Language _selectedLanguage = Languages.english;
   final TextEditingController _textController = TextEditingController();
@@ -54,32 +54,25 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
     }
   }
 
-  // دالة الربط الحقيقية مع البايثون (بدل الـ Mock الوهمية)
+// الدالة الجديدة المربوطة بالمحرك (Translation Engine)
   Future<String> _callServerApi(String input, bool isFile) async {
     try {
-      var request = http.MultipartRequest('POST', Uri.parse(_backendUrl));
+      // 1. نطلب من المحرك معالجة الصوت أو النص (يتواصل مع Whisper و Gemini)
+      String glossResult = await _engine.translateInput(
+        text: isFile ? null : input,
+        audioPath: isFile ? input : null,
+        targetLang: _selectedLanguage.name,
+      );
 
-      if (isFile) {
-        request.files.add(await http.MultipartFile.fromPath('file', input));
-      } else {
-        request.fields['text'] = input;
+      debugPrint("✅ تم الحصول على الـ Gloss بنجاح: $glossResult");
+
+      // 2. نطلب من المحرك رابط الفيديو المناسب لهذا الـ Gloss
+      return _engine.getVideoUrlForGloss(glossResult);
       }
 
-      request.fields['language'] = _selectedLanguage.isoCode;
-
-      var streamedResponse =
-          await request.send().timeout(const Duration(seconds: 30));
-      var response = await http.Response.fromStream(streamedResponse);
-
-      if (response.statusCode == 200) {
-        var data = json.decode(response.body);
-        return data['video_url'] ??
-            "https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4";
-      } else {
-        throw "Server Error: ${response.statusCode}";
-      }
-    } catch (e) {
-      throw "فشل الاتصال: تأكد من تشغيل app.py وصحة الـ IP\n$e";
+    catch (e) {
+      // إرسال رسالة الخطأ ليتم عرضها في صفحة الانتظار (ProcessingPage)
+      throw e.toString();
     }
   }
 
