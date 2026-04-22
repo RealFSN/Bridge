@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data'; // Added for Uint8List
 import 'package:bridge1/donwloded.dart';
 import 'package:bridge1/home.dart';
 import 'package:flutter/material.dart';
@@ -11,76 +10,11 @@ import 'package:just_audio/just_audio.dart';
 import 'package:image/image.dart' as imglib;
 import 'package:flutter/foundation.dart';
 
+import 'camera_helper.dart';
 import 'processing_screen.dart';
 import 'api_service.dart'; // Import the new service
 
 List<CameraDescription> cameras = [];
-
-imglib.Image convertYUV420ToImage(CameraImage cameraImage) {
-  final imageWidth = cameraImage.width;
-  final imageHeight = cameraImage.height;
-
-  final yBuffer = cameraImage.planes[0].bytes;
-  final uBuffer = cameraImage.planes[1].bytes;
-  final vBuffer = cameraImage.planes[2].bytes;
-
-  final int yRowStride = cameraImage.planes[0].bytesPerRow;
-  final int yPixelStride = cameraImage.planes[0].bytesPerPixel!;
-
-  final int uvRowStride = cameraImage.planes[1].bytesPerRow;
-  final int uvPixelStride = cameraImage.planes[1].bytesPerPixel!;
-
-  final image = imglib.Image(width: imageWidth, height: imageHeight);
-
-  for (int h = 0; h < imageHeight; h++) {
-    int uvh = (h / 2).floor();
-
-    for (int w = 0; w < imageWidth; w++) {
-      int uvw = (w / 2).floor();
-
-      final yIndex = (h * yRowStride) + (w * yPixelStride);
-
-      // Y plane should have positive values belonging to [0...255]
-      final int y = yBuffer[yIndex];
-
-      // U/V Values are subsampled i.e. each pixel in U/V chanel in a
-      // YUV_420 image act as chroma value for 4 neighbouring pixels
-      final int uvIndex = (uvh * uvRowStride) + (uvw * uvPixelStride);
-
-      // U/V values ideally fall under [-0.5, 0.5] range. To fit them into
-      // [0, 255] range they are scaled up and centered to 128.
-      // Operation below brings U/V values to [-128, 127].
-      final int u = uBuffer[uvIndex];
-      final int v = vBuffer[uvIndex];
-
-      // Compute RGB values per formula above.
-      int r = (y + v * 1436 / 1024 - 179).round();
-      int g = (y - u * 46549 / 131072 + 44 - v * 93604 / 131072 + 91).round();
-      int b = (y + u * 1814 / 1024 - 227).round();
-
-      r = r.clamp(0, 255);
-      g = g.clamp(0, 255);
-      b = b.clamp(0, 255);
-
-      image.setPixelRgb(w, h, r, g, b);
-    }
-  }
-
-  return image;
-}
-
-Future<Uint8List> _processCameraImageInIsolate(CameraImage image) async {
-  // 1. Do the heavy math to convert YUV to RGB
-  imglib.Image img = convertYUV420ToImage(image);
-
-  img = imglib.copyRotate(img, angle: 90);
-
-  // 2. Encode it as a JPEG so OpenCV can read it!
-  // Quality 70 is a good balance of speed and YOLOv8 accuracy
-  final List<int> jpegData = imglib.encodeJpg(img, quality: 70);
-
-  return Uint8List.fromList(jpegData);
-}
 
 class SignToTextPage extends StatefulWidget {
   const SignToTextPage({super.key});
@@ -200,9 +134,7 @@ class _SignToTextPageState extends State<SignToTextPage> {
 
     await startCamera();
   }
-
   // --- Streaming Logic using ApiService ---
-
   Future<void> _startRecordingAndStreaming() async {
     if (controller == null ||
         !controller!.value.isInitialized ||
@@ -252,7 +184,7 @@ class _SignToTextPageState extends State<SignToTextPage> {
       _isSendingFrame = true;
       
       try {
-        final Uint8List imgData = await compute(_processCameraImageInIsolate, image);
+        final Uint8List imgData = await compute(processCameraImageInIsolate, image);
         
         _apiService.sendFrame(imgData);
       } catch (e) {
@@ -261,25 +193,6 @@ class _SignToTextPageState extends State<SignToTextPage> {
         _isSendingFrame = false;
       }
     });
-  }
-
-  Future<void> _captureAndSendFrame() async {
-    // Implement safety lock to prevent buffer bloat
-    if (controller == null ||
-        !controller!.value.isInitialized ||
-        _isSendingFrame) return;
-
-    try {
-      _isSendingFrame = true;
-      final XFile imageFile = await controller!.takePicture();
-      final Uint8List bytes = await imageFile.readAsBytes();
-
-      _apiService.sendFrame(bytes);
-    } catch (e) {
-      debugPrint("Frame capture error: $e");
-    } finally {
-      _isSendingFrame = false;
-    }
   }
 
   void _stopRecording() {
@@ -308,58 +221,85 @@ class _SignToTextPageState extends State<SignToTextPage> {
     }
   }
 
-  void _showLanguagePickerForUpload(String videoPath) {
+  void _showLanguagePickerForUpload(String videoPath) async {
+    // showDialog(
+    //   context: context,
+    //   builder: (dialogContext) => Theme(
+    //     data: Theme.of(context).copyWith(primaryColor: primaryColor),
+    //     child: LanguagePickerDialog(
+    //       titlePadding: const EdgeInsets.all(15),
+    //       isSearchable: true,
+    //       title: const Text('Select Target Language'),
+    //       onValuePicked: (Language language) async {
+    //         setState(() => _selectedLanguage = language);
+            
+    //         if (_selectedSignLanguageId != null) {
+    //           print("This is shit");
+    //           await _uploadVideoToBackend(videoPath, _selectedSignLanguageId!);
+    //         }
+    //         Navigator.of(dialogContext).pop();
+
+    //         await Future.microtask(() {});
+    //         if (!mounted) return;
+
+    //         Navigator.push(
+    //           context,
+    //           MaterialPageRoute(
+    //             builder: (context) => ProcessingPage(
+    //               title: "Processing Video",
+    //               subtitle: "Translating to ${language.name}...",
+    //               requestFuture:
+    //                   _uploadVideoToBackend(videoPath, _selectedSignLanguageId!),
+    //               onSuccess: (result) {
+    //                 Navigator.pushReplacement(
+    //                   context,
+    //                   MaterialPageRoute(
+    //                     builder: (context) => TranslationResultPage(
+    //                         resultText: result.toString()),
+    //                   ),
+    //                 );
+    //               },
+    //             ),
+    //           ),
+    //         );
+    //       },
+    //       itemBuilder: (Language language) => Row(
+    //         children: [
+    //           const Icon(Icons.language, size: 20, color: primaryColor),
+    //           const SizedBox(width: 10),
+    //           Text("${language.name} (${language.isoCode.toUpperCase()})"),
+    //         ],
+    //       ),
+    //     ),
+    //   ),
+    // );
+    
     showDialog(
       context: context,
-      builder: (dialogContext) => Theme(
-        data: Theme.of(context).copyWith(primaryColor: primaryColor),
-        child: LanguagePickerDialog(
-          titlePadding: const EdgeInsets.all(15),
-          isSearchable: true,
-          title: const Text('Select Target Language'),
-          onValuePicked: (Language language) async {
-            setState(() => _selectedLanguage = language);
-            Navigator.of(dialogContext).pop();
-
-            await Future.microtask(() {});
-            if (!mounted) return;
-
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => ProcessingPage(
-                  title: "Processing Video",
-                  subtitle: "Translating to ${language.name}...",
-                  requestFuture:
-                      _uploadVideoToBackend(videoPath, language.isoCode),
-                  onSuccess: (result) {
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => TranslationResultPage(
-                            resultText: result.toString()),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            );
-          },
-          itemBuilder: (Language language) => Row(
-            children: [
-              const Icon(Icons.language, size: 20, color: primaryColor),
-              const SizedBox(width: 10),
-              Text("${language.name} (${language.isoCode.toUpperCase()})"),
-            ],
-          ),
-        ),
-      ),
+      barrierDismissible: true,
+      builder: (BuildContext dialogContext) {
+        return const Center(
+          child: CircularProgressIndicator(),
+        );
+      }
     );
+    
+    if (_selectedSignLanguageId == null) return;
+    
+    await _uploadVideoToBackend(videoPath, _selectedSignLanguageId!);
+    
+    if (!mounted) return;
+    
+    Navigator.of(context).pop();
   }
 
-  Future<String> _uploadVideoToBackend(String path, String langCode) async {
-    await Future.delayed(const Duration(seconds: 4));
-    return "This is the translation result from the video in ${langCode.toUpperCase()}.";
+  Future<void> _uploadVideoToBackend(String path, String signLanguageId) async {
+    String? result = await _apiService.uploadVideo(path, signLanguageId);
+    setState(() {
+      if (result != null) {
+        _liveTranslationText = result;
+      }
+    });
   }
 
   Future<void> _toggleAudio() async {

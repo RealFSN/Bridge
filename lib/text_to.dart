@@ -23,7 +23,6 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
   static const Color primaryColor = Color(0xFF00A896);
   static const Color secondaryBg = Color(0xFFF0FAFA);
 
-  // ⚠️ استبدل هذا بـ IPv4 الخاص بجهازك
   final String _backendUrl = "http://192.168.1.10:8000/process-audio";
 
   Language _selectedLanguage = Languages.english;
