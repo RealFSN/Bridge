@@ -7,9 +7,9 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 class ApiService {
   // --- Configuration ---
-  final String _host = "192.168.4.2:8000";
+  final String _host = "reforest-fervor-fresh.ngrok-free.dev";
 
-  String get _httpBaseUrl => "http://$_host";
+  String get _httpsBaseUrl => "http://$_host";
   String get _wsBaseUrl => "ws://$_host";
 
   WebSocketChannel? _wsChannel;
@@ -22,7 +22,7 @@ class ApiService {
   // FUNCTION 1: Fetch Sign Languages
   // ---------------------------------------------------------
   Future<Map<String, String>?> fetchSignLanguages() async {
-    final Uri url = Uri.parse('$_httpBaseUrl/get-sl-lang-names');
+    final Uri url = Uri.parse('$_httpsBaseUrl/get-sl-lang-names');
 
     try {
       final response = await http.get(url);
@@ -94,7 +94,7 @@ class ApiService {
   }
   
   Future<String?> uploadVideo(String videoPath, String lang) async {
-    final String endpoint = "$_httpBaseUrl/upload-video/$lang";
+    final String endpoint = "$_httpsBaseUrl/upload-video/$lang";
     
     try {
       final File videoFile = File(videoPath);
@@ -127,6 +127,8 @@ class ApiService {
     } catch (e) {
       print("Exception during video translation request: $e");
       return null;
+    }
+  }
 
   // ---------------------------------------------------------
   // NEW FUNCTION 3: تحويل الصوت إلى نص (OpenAI Whisper)

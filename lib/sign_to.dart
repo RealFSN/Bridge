@@ -7,11 +7,9 @@ import 'package:language_picker/language_picker.dart';
 import 'package:language_picker/languages.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:image/image.dart' as imglib;
 import 'package:flutter/foundation.dart';
 
 import 'camera_helper.dart';
-import 'processing_screen.dart';
 import 'api_service.dart'; // Import the new service
 
 List<CameraDescription> cameras = [];
