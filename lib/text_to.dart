@@ -76,8 +76,7 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
     }
   }
 
-  void _navigateToProcessing(
-      String title, String subtitle, String input, bool isFile) {
+  void _navigateToProcessing(String title, String subtitle, String input, bool isFile) {
     // نمرر الطلب الحقيقي للسيرفر بدلاً من المحاكاة
     Future<String> translationTask = _callServerApi(input, isFile);
 

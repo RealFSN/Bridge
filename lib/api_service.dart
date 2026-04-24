@@ -15,8 +15,10 @@ class ApiService {
   WebSocketChannel? _wsChannel;
 
   //  **** مفاتيح  API
-  static const String _geminiKey = "YOUR_GEMINI_API_KEY";
-  static const String _openAiKey = "YOUR_OPENAI_API_KEY";
+  bool useRealAPIs = false;
+  
+  String get _geminiKey => useRealAPIs ? "REAL_KEY" : "DUMMY_KEY";
+  String get _openAiKey => useRealAPIs ? "REAL_KEY": "DUMMY_KEY";
 
   // ---------------------------------------------------------
   // FUNCTION 1: Fetch Sign Languages
@@ -158,12 +160,11 @@ class ApiService {
   // ---------------------------------------------------------
   // NEW FUNCTION 4: الترجمة إلى لغة الإشارة (Google Gemini)
   // ---------------------------------------------------------
-  Future<String> translateToSignGloss(String text, String targetLang) async {
+  Future<String> translateText(String text, String targetLang) async {
     final url = Uri.parse("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-Flash Lite:generateContent?key=$_geminiKey");
 
-    // الـ Prompt لتحويل النص إلى كلمات مفتاحية (Gloss)
-    final prompt = "Translate this text to $targetLang sign language gloss. "
-                   "Provide ONLY the keywords separated by dashes, no full sentences: $text";
+    final prompt = "Translate this text to $targetLang"
+                   "Provide ONLY the translation NOTHING ELSE: $text";
 
     final body = {
       "contents": [{
@@ -182,10 +183,10 @@ class ApiService {
         final data = jsonDecode(response.body);
         return data['candidates'][0]['content']['parts'][0]['text'].toString().trim();
       } else {
-        throw "خطأ في Gemini: ${response.statusCode}";
+        throw "Gemini Error: ${response.statusCode}";
       }
     } catch (e) {
-      throw "خطأ في اتصال Gemini: $e";
+      throw "Error connecting to Gemini: $e";
     }
   }
 }
