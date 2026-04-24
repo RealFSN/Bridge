@@ -131,6 +131,32 @@ class ApiService {
       return null;
     }
   }
+  
+  Future<List<String>> fetchSignSequence(String language, String text) async {
+    // Construct the URL matching your FastAPI route
+    final Uri url = Uri.parse('$_httpsBaseUrl/get-sign-sequence/$language/$text');
+
+    try {
+      final response = await http.get(url);
+
+      if (response.statusCode == 200) {
+        // Decode the JSON response
+        final Map<String, dynamic> data = jsonDecode(response.body);
+
+        // Extract the 'sequence' list and cast it to a List<String>
+        final List<dynamic> sequenceList = data['sequence'];
+        return sequenceList.map((url) => url.toString()).toList();
+      } else if (response.statusCode == 404) {
+        print('No images found for this text.');
+        return [];
+      } else {
+        throw Exception('Failed to load images. Status code: ${response.statusCode}');
+      }
+    } catch (e) {
+      // Catch network errors (e.g., server down, no internet)
+      throw Exception('Error fetching sign sequence: $e');
+    }
+  }
 
   // ---------------------------------------------------------
   // NEW FUNCTION 3: تحويل الصوت إلى نص (OpenAI Whisper)

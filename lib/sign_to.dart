@@ -324,9 +324,8 @@ class _SignToTextPageState extends State<SignToTextPage> {
 
   void _onLanguageChanged(Language language) {
     setState(() => _selectedLanguage = language);
-    // Note: If you need to tell the backend about the target language change
-    // while streaming, you might need a new method in ApiService or to
-    // restart the stream.
+    
+    _apiService.translateText(_liveTranslationText, language.name);
   }
 
   void _openLanguagePickerDialog() {
