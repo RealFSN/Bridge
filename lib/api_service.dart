@@ -14,12 +14,6 @@ class ApiService {
 
   WebSocketChannel? _wsChannel;
 
-  //  **** مفاتيح  API
-  bool useRealAPIs = false;
-  
-  String get _geminiKey => useRealAPIs ? "REAL_KEY" : "DUMMY_KEY";
-  String get _openAiKey => useRealAPIs ? "REAL_KEY": "DUMMY_KEY";
-
   // ---------------------------------------------------------
   // FUNCTION 1: Fetch Sign Languages
   // ---------------------------------------------------------
@@ -53,19 +47,20 @@ class ApiService {
     required Function(dynamic) onError,
   }) {
     try {
+      // تأكد أنك تستخدم ws:// وليس wss:// لأنك طلبت بدون s
       final String wsUrl = '$_wsBaseUrl/ws/sl/$languageId';
 
       _wsChannel = WebSocketChannel.connect(Uri.parse(wsUrl));
 
       _wsChannel!.stream.listen(
         (message) {
-          if (message is String) {
-            try {
-              final Map<String, dynamic> data = jsonDecode(message);
-              onResult(data);
-            } catch (e) {
-              debugPrint("Failed to parse WebSocket JSON: $e");
-            }
+          // تحويل الرسالة لنص سواء كانت String أو Bytes
+          final String stringMessage = message.toString();
+          try {
+            final Map<String, dynamic> data = jsonDecode(stringMessage);
+            onResult(data);
+          } catch (e) {
+            debugPrint("Failed to parse WebSocket JSON: $e");
           }
         },
         onDone: () {
@@ -84,50 +79,36 @@ class ApiService {
     }
   }
 
-  void sendFrame(Uint8List frameBytes) async {
-    if (_wsChannel != null) {
-      _wsChannel!.sink.add(frameBytes);
-    }
-  }
-
-  void stopTranslationStream() {
-    _wsChannel?.sink.close();
-    _wsChannel = null;
-  }
-  
+ // ---------------------------------------------------------
+  // FUNCTION: رفع الفيديو (Upload Video)
+  // ---------------------------------------------------------
   Future<String?> uploadVideo(String videoPath, String lang) async {
-    final String endpoint = "$_httpsBaseUrl/upload-video/$lang";
-    
+    // ⚠️ التعديل هنا: استخدمنا _httpBaseUrl (بدون s) ليتوافق مع اختيارك
+    final String endpoint = "$_httpBaseUrl/upload-video/$lang";
     try {
       final File videoFile = File(videoPath);
       if (!await videoFile.exists()) {
-        print("Error: Video file not found at $videoPath");
+        debugPrint("Error: Video file not found at $videoPath");
         return null;
       }
-      
       var request = http.MultipartRequest("POST", Uri.parse(endpoint));
-      
-      var multipartFile = await http.MultipartFile.fromPath("file",  videoFile.path);
+      var multipartFile = await http.MultipartFile.fromPath("file", videoFile.path);
       request.files.add(multipartFile);
-      
       var streamedResponse = await request.send();
       var response = await http.Response.fromStream(streamedResponse);
-      
       if (response.statusCode == 200) {
-        var jsonResponse = jsonDecode(response.body);   
+        var jsonResponse = jsonDecode(response.body);
         if (jsonResponse.containsKey("data")) {
           return jsonResponse['data'].toString();
-        }
-        else {
-          print("Warning: API succeeded but no 'data' key was found in the response.");
+        } else {
           return response.body;
         }
       } else {
-        print("API Error: ${response.statusCode} - ${response.body}");
+        debugPrint("API Error: ${response.statusCode} - ${response.body}");
         return null;
       }
     } catch (e) {
-      print("Exception during video translation request: $e");
+      debugPrint("Exception during video translation request: $e");
       return null;
     }
   }
