@@ -14,7 +14,6 @@ class ApiService {
 
   WebSocketChannel? _wsChannel;
 
-
   // ---------------------------------------------------------
   // FUNCTION 1: Fetch Sign Languages
   // ---------------------------------------------------------
@@ -113,3 +112,88 @@ class ApiService {
       return null;
     }
   }
+  
+  Future<List<String>> fetchSignSequence(String language, String text) async {
+    // Construct the URL matching your FastAPI route
+    final Uri url = Uri.parse('$_httpsBaseUrl/get-sign-sequence/$language/$text');
+
+    try {
+      final response = await http.get(url);
+
+      if (response.statusCode == 200) {
+        // Decode the JSON response
+        final Map<String, dynamic> data = jsonDecode(response.body);
+
+        // Extract the 'sequence' list and cast it to a List<String>
+        final List<dynamic> sequenceList = data['sequence'];
+        return sequenceList.map((url) => url.toString()).toList();
+      } else if (response.statusCode == 404) {
+        print('No images found for this text.');
+        return [];
+      } else {
+        throw Exception('Failed to load images. Status code: ${response.statusCode}');
+      }
+    } catch (e) {
+      // Catch network errors (e.g., server down, no internet)
+      throw Exception('Error fetching sign sequence: $e');
+    }
+  }
+
+  // ---------------------------------------------------------
+  // NEW FUNCTION 3: تحويل الصوت إلى نص (OpenAI Whisper)
+  // ---------------------------------------------------------
+  Future<String> speechToText(String audioPath) async {
+    final url = Uri.parse("https://api.openai.com/v1/audio/transcriptions");
+    
+    var request = http.MultipartRequest("POST", url)
+      ..headers["Authorization"] = "Bearer $_openAiKey"
+      ..fields["model"] = "whisper-1"
+      ..files.add(await http.MultipartFile.fromPath('file', audioPath));
+
+    try {
+      final streamedResponse = await request.send();
+      final response = await http.Response.fromStream(streamedResponse);
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body)['text'];
+      } else {
+        throw "فشل تحويل الصوت: ${response.statusCode}";
+      }
+    } catch (e) {
+      throw "خطأ في اتصال Whisper: $e";
+    }
+  }
+
+  // ---------------------------------------------------------
+  // NEW FUNCTION 4: الترجمة إلى لغة الإشارة (Google Gemini)
+  // ---------------------------------------------------------
+  Future<String> translateText(String text, String targetLang) async {
+    final url = Uri.parse("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-Flash Lite:generateContent?key=$_geminiKey");
+
+    final prompt = "Translate this text to $targetLang"
+                   "Provide ONLY the translation NOTHING ELSE: $text";
+
+    final body = {
+      "contents": [{
+        "parts": [{"text": prompt}]
+      }]
+    };
+
+    try {
+      final response = await http.post(
+        url,
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode(body),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data['candidates'][0]['content']['parts'][0]['text'].toString().trim();
+      } else {
+        throw "Gemini Error: ${response.statusCode}";
+      }
+    } catch (e) {
+      throw "Error connecting to Gemini: $e";
+    }
+  }
+}

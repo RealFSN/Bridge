@@ -1,3 +1,4 @@
+import 'package:bridge1/api_service.dart';
 import 'package:bridge1/home.dart';
 import 'package:bridge1/processing_screen.dart';
 import 'package:bridge1/vedio.dart';
@@ -24,6 +25,7 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
   static const Color secondaryBg = Color(0xFFF0FAFA);
 
   final TranslationEngine _engine = TranslationEngine();
+  final ApiService _apiService = ApiService();
 
   Language _selectedLanguage = Languages.english;
   final TextEditingController _textController = TextEditingController();
@@ -33,10 +35,34 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
   bool isRecording = false;
   String? _audioPath;
 
+  Map<String, String> _signLanguages = {};
+  String? _selectedSignLanguageId;
+  bool _isLoadingSignLanguages = true;
+
   @override
   void initState() {
     super.initState();
+    loadLanguages();
     _initRecorder();
+  }
+
+    Future<void> loadLanguages() async {
+    final fetchedLanguages = await _apiService.fetchSignLanguages();
+
+    if (fetchedLanguages == null) {
+      debugPrint(
+          "Error: Couldn't load sign languages. fetched langauges are null");
+    }
+
+    if (mounted) {
+      setState(() {
+        _signLanguages = fetchedLanguages ?? {};
+        if (_signLanguages.isNotEmpty) {
+          _selectedSignLanguageId = _signLanguages.keys.first;
+        }
+        _isLoadingSignLanguages = false;
+      });
+    }
   }
 
   Future<void> _initRecorder() async {
@@ -54,32 +80,11 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
     }
   }
 
-// الدالة الجديدة المربوطة بالمحرك (Translation Engine)
-  Future<String> _callServerApi(String input, bool isFile) async {
-    try {
-      // 1. نطلب من المحرك معالجة الصوت أو النص (يتواصل مع Whisper و Gemini)
-      String glossResult = await _engine.translateInput(
-        text: isFile ? null : input,
-        audioPath: isFile ? input : null,
-        targetLang: _selectedLanguage.name,
-      );
-
-      debugPrint("✅ تم الحصول على الـ Gloss بنجاح: $glossResult");
-
-      // 2. نطلب من المحرك رابط الفيديو المناسب لهذا الـ Gloss
-      return _engine.getVideoUrlForGloss(glossResult);
-      }
-
-    catch (e) {
-      // إرسال رسالة الخطأ ليتم عرضها في صفحة الانتظار (ProcessingPage)
-      throw e.toString();
-    }
-  }
-
-  void _navigateToProcessing(
-      String title, String subtitle, String input, bool isFile) {
-    // نمرر الطلب الحقيقي للسيرفر بدلاً من المحاكاة
-    Future<String> translationTask = _callServerApi(input, isFile);
+  void _navigateToProcessing(String title, String subtitle, String input, bool isFile) async {
+    String textToProcess = isFile ? await _apiService.speechToText(input) : input;
+    Future<List<String>> translationTask = _apiService.fetchSignSequence(_selectedSignLanguageId!, textToProcess);
+    
+    _apiService.speechToText(input);
 
     Navigator.push(
       context,
@@ -87,13 +92,17 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
         builder: (context) => ProcessingPage(
           title: title,
           subtitle: subtitle,
-          requestFuture: translationTask,
-          onSuccess: (videoUrl) {
+          // سيتعرف الـ ProcessingPage تلقائياً على النوع الجديد
+          requestFuture: translationTask, 
+          onSuccess: (imagesList) { // هنا imagesList أصبحت قائمة روابط الصور
             if (!mounted) return;
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(
-                builder: (context) => SignLanguageVideoPage(videoUrl: videoUrl),
+                builder: (context) => SignLanguageVideoPage(
+                  // نمرر القائمة كاملة لصفحة العرض
+                  imageSequence: imagesList, 
+                ),
               ),
             );
           },
@@ -122,8 +131,7 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
   void _translateText() {
     final text = _textController.text.trim();
     if (text.isEmpty) return;
-    _navigateToProcessing(
-        "Processing Text", "Sending to AI Engine...", text, false);
+    _navigateToProcessing("Processing Text", "Sending to AI Engine...", text, false);
   }
 
   Future<void> _toggleRecording() async {
@@ -179,6 +187,62 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
     );
   }
 
+  Widget _buildSignLanguageDropdown() {
+    if (_isLoadingSignLanguages) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 10),
+        child: SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2, color: primaryColor),
+        ),
+      );
+    }
+
+    if (_signLanguages.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 10),
+        child: Icon(Icons.error_outline, color: Colors.red),
+      );
+    }
+
+    return SizedBox(
+      height: 40,
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: primaryColor.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: _selectedSignLanguageId,
+            focusColor: Colors.transparent,
+            dropdownColor: Colors.white,
+            style: const TextStyle(
+                color: primaryColor, fontWeight: FontWeight.bold, fontSize: 14),
+            icon: const Icon(Icons.arrow_drop_down, color: primaryColor),
+            isDense: true,
+            onChanged: (String? newValue) {
+              setState(() {
+                _selectedSignLanguageId = newValue;
+              });
+              FocusManager.instance.primaryFocus?.unfocus();
+            },
+            items:
+                _signLanguages.entries.map<DropdownMenuItem<String>>((entry) {
+              return DropdownMenuItem<String>(
+                value: entry.key,
+                child: Text(entry.value),
+              );
+            }).toList(),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -211,25 +275,7 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
             const Text("Input Language",
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
-            InkWell(
-              onTap: _openLanguagePickerDialog,
-              borderRadius: BorderRadius.circular(15),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-                decoration: BoxDecoration(
-                    color: secondaryBg,
-                    borderRadius: BorderRadius.circular(15),
-                    border: Border.all(color: Colors.grey.shade200)),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _buildLanguageItem(_selectedLanguage),
-                    const Icon(Icons.arrow_drop_down, color: primaryColor)
-                  ],
-                ),
-              ),
-            ),
+            _buildSignLanguageDropdown(),
             const SizedBox(height: 25),
             const Text("Type Your Message",
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
