@@ -82,7 +82,7 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
 
   void _navigateToProcessing(String title, String subtitle, String input, bool isFile) async {
     String textToProcess = isFile ? await _apiService.speechToText(input) : input;
-    Future<List<String>> translationTask = _apiService.fetchSignSequence();
+    Future<List<String>> translationTask = _apiService.fetchSignSequence(_selectedSignLanguageId!, textToProcess);
     
     _apiService.speechToText(input);
 
