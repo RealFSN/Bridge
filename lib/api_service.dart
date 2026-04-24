@@ -14,9 +14,6 @@ class ApiService {
 
   WebSocketChannel? _wsChannel;
 
-  //  **** مفاتيح  API
-  static const String _geminiKey = "YOUR_GEMINI_API_KEY";
-  static const String _openAiKey = "YOUR_OPENAI_API_KEY";
 
   // ---------------------------------------------------------
   // FUNCTION 1: Fetch Sign Languages
@@ -51,19 +48,20 @@ class ApiService {
     required Function(dynamic) onError,
   }) {
     try {
+      // تأكد أنك تستخدم ws:// وليس wss:// لأنك طلبت بدون s
       final String wsUrl = '$_wsBaseUrl/ws/sl/$languageId';
 
       _wsChannel = WebSocketChannel.connect(Uri.parse(wsUrl));
 
       _wsChannel!.stream.listen(
         (message) {
-          if (message is String) {
-            try {
-              final Map<String, dynamic> data = jsonDecode(message);
-              onResult(data);
-            } catch (e) {
-              debugPrint("Failed to parse WebSocket JSON: $e");
-            }
+          // تحويل الرسالة لنص سواء كانت String أو Bytes
+          final String stringMessage = message.toString();
+          try {
+            final Map<String, dynamic> data = jsonDecode(stringMessage);
+            onResult(data);
+          } catch (e) {
+            debugPrint("Failed to parse WebSocket JSON: $e");
           }
         },
         onDone: () {
@@ -82,110 +80,36 @@ class ApiService {
     }
   }
 
-  void sendFrame(Uint8List frameBytes) async {
-    if (_wsChannel != null) {
-      _wsChannel!.sink.add(frameBytes);
-    }
-  }
-
-  void stopTranslationStream() {
-    _wsChannel?.sink.close();
-    _wsChannel = null;
-  }
-  
+ // ---------------------------------------------------------
+  // FUNCTION: رفع الفيديو (Upload Video)
+  // ---------------------------------------------------------
   Future<String?> uploadVideo(String videoPath, String lang) async {
-    final String endpoint = "$_httpsBaseUrl/upload-video/$lang";
-    
+    // ⚠️ التعديل هنا: استخدمنا _httpBaseUrl (بدون s) ليتوافق مع اختيارك
+    final String endpoint = "$_httpBaseUrl/upload-video/$lang";
     try {
       final File videoFile = File(videoPath);
       if (!await videoFile.exists()) {
-        print("Error: Video file not found at $videoPath");
+        debugPrint("Error: Video file not found at $videoPath");
         return null;
       }
-      
       var request = http.MultipartRequest("POST", Uri.parse(endpoint));
-      
-      var multipartFile = await http.MultipartFile.fromPath("file",  videoFile.path);
+      var multipartFile = await http.MultipartFile.fromPath("file", videoFile.path);
       request.files.add(multipartFile);
-      
       var streamedResponse = await request.send();
       var response = await http.Response.fromStream(streamedResponse);
-      
       if (response.statusCode == 200) {
-        var jsonResponse = jsonDecode(response.body);   
+        var jsonResponse = jsonDecode(response.body);
         if (jsonResponse.containsKey("data")) {
           return jsonResponse['data'].toString();
-        }
-        else {
-          print("Warning: API succeeded but no 'data' key was found in the response.");
+        } else {
           return response.body;
         }
       } else {
-        print("API Error: ${response.statusCode} - ${response.body}");
+        debugPrint("API Error: ${response.statusCode} - ${response.body}");
         return null;
       }
     } catch (e) {
-      print("Exception during video translation request: $e");
+      debugPrint("Exception during video translation request: $e");
       return null;
     }
   }
-
-  // ---------------------------------------------------------
-  // NEW FUNCTION 3: تحويل الصوت إلى نص (OpenAI Whisper)
-  // ---------------------------------------------------------
-  Future<String> speechToText(String audioPath) async {
-    final url = Uri.parse("https://api.openai.com/v1/audio/transcriptions");
-    
-    var request = http.MultipartRequest("POST", url)
-      ..headers["Authorization"] = "Bearer $_openAiKey"
-      ..fields["model"] = "whisper-1"
-      ..files.add(await http.MultipartFile.fromPath('file', audioPath));
-
-    try {
-      final streamedResponse = await request.send();
-      final response = await http.Response.fromStream(streamedResponse);
-
-      if (response.statusCode == 200) {
-        return jsonDecode(response.body)['text'];
-      } else {
-        throw "فشل تحويل الصوت: ${response.statusCode}";
-      }
-    } catch (e) {
-      throw "خطأ في اتصال Whisper: $e";
-    }
-  }
-
-  // ---------------------------------------------------------
-  // NEW FUNCTION 4: الترجمة إلى لغة الإشارة (Google Gemini)
-  // ---------------------------------------------------------
-  Future<String> translateToSignGloss(String text, String targetLang) async {
-    final url = Uri.parse("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-Flash Lite:generateContent?key=$_geminiKey");
-
-    // الـ Prompt لتحويل النص إلى كلمات مفتاحية (Gloss)
-    final prompt = "Translate this text to $targetLang sign language gloss. "
-                   "Provide ONLY the keywords separated by dashes, no full sentences: $text";
-
-    final body = {
-      "contents": [{
-        "parts": [{"text": prompt}]
-      }]
-    };
-
-    try {
-      final response = await http.post(
-        url,
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode(body),
-      );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        return data['candidates'][0]['content']['parts'][0]['text'].toString().trim();
-      } else {
-        throw "خطأ في Gemini: ${response.statusCode}";
-      }
-    } catch (e) {
-      throw "خطأ في اتصال Gemini: $e";
-    }
-  }
-}
