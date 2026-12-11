@@ -5,9 +5,10 @@ import 'package:flutter/material.dart';
 
 class SignLanguageVideoPage extends StatefulWidget {
   // التعديل الأول: نغير النوع ليكون قائمة روابط صور
-  final List<String> imageSequence; 
+  final Map<String, String> imageSequence;
+  final String translatedSentence;
 
-  const SignLanguageVideoPage({super.key, required this.imageSequence});
+  const SignLanguageVideoPage({super.key, required this.imageSequence, required this.translatedSentence});
 
   @override
   State<SignLanguageVideoPage> createState() => _SignLanguageVideoPageState();
@@ -19,7 +20,9 @@ class _SignLanguageVideoPageState extends State<SignLanguageVideoPage> {
   int _currentIndex = 0; // مؤشر الصورة الحالية
   Timer? _timer; // مؤقت لتبديل الصور
   bool _isPlaying = true;
-
+  
+  List<String> unacceptedLetters = [" ", ".", ",", "?", "!", "-", "(", ")", "[", "]", ":", ";", "'", "`", "~"];
+  
   @override
   void initState() {
     super.initState();
@@ -27,11 +30,10 @@ class _SignLanguageVideoPageState extends State<SignLanguageVideoPage> {
   }
 
   void _startAnimation() {
-    // نغير الصورة كل 600 مللي ثانية (يمكنك تقليل الرقم لزيادة السرعة)
     _timer = Timer.periodic(const Duration(milliseconds: 600), (timer) {
       if (mounted) {
         setState(() {
-          if (_currentIndex < widget.imageSequence.length - 1) {
+          if (_currentIndex < widget.translatedSentence.length - 1) {
             _currentIndex++;
           } else {
             _timer?.cancel(); // التوقف عند آخر حرف/صورة
@@ -55,6 +57,40 @@ class _SignLanguageVideoPageState extends State<SignLanguageVideoPage> {
       _isPlaying = true;
     });
     _startAnimation();
+  }
+
+  Widget textSection(BuildContext context) {
+    final String text = widget.translatedSentence;
+    
+    const TextStyle normalStyle = TextStyle(
+      fontSize: 24,
+      fontWeight: FontWeight.w500,
+      color: Colors.black87
+    );
+    
+    const TextStyle highlightStyle = TextStyle(
+      fontSize: 32,
+      fontWeight: FontWeight.bold,
+      color: primaryColor,
+      backgroundColor: Color(0x2200A896)
+    );
+    
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      alignment: Alignment.center,
+      child: RichText(
+        textAlign: TextAlign.center,
+        text: TextSpan(
+          style: normalStyle,
+          children: List.generate(text.length, (index) {
+            return TextSpan(
+              text: text[index],
+              style: index == _currentIndex ? highlightStyle : normalStyle,
+            );
+          })
+        )
+      )
+    );
   }
 
   @override
@@ -94,7 +130,8 @@ class _SignLanguageVideoPageState extends State<SignLanguageVideoPage> {
         child: Column(
           children: [
             const SizedBox(height: 20),
-            
+            textSection(context),
+            const SizedBox(height: 20),
             // منطقة عرض الصور (بدل الفيديو)
             Expanded(
               flex: 5,
@@ -109,16 +146,20 @@ class _SignLanguageVideoPageState extends State<SignLanguageVideoPage> {
                 child: widget.imageSequence.isEmpty
                     ? const Center(child: Text("No images found"))
                     : Center(
-                        child: Image.network(
-                          widget.imageSequence[_currentIndex],
-                            fit: BoxFit.contain, // هذا هو السطر الصحيح                         
-                             loadingBuilder: (context, child, loadingProgress) {
-                            if (loadingProgress == null) return child;
-                            return const CircularProgressIndicator(color: primaryColor);
-                          },
-                          errorBuilder: (context, error, stackTrace) => 
-                            const Icon(Icons.broken_image, size: 50, color: Colors.red),
-                        ),
+                        child: !unacceptedLetters.contains(widget.translatedSentence[_currentIndex]) ? 
+                          Image.network(
+                            widget.imageSequence[widget.translatedSentence[_currentIndex].toLowerCase()]!,
+                            fit: BoxFit.contain,                     
+                            loadingBuilder: (context, child, loadingProgress) {
+                              if (loadingProgress == null) return child;
+                              return const Center(child: CircularProgressIndicator(color: primaryColor));
+                            },
+                            errorBuilder: (context, error, stackTrace) {
+                              debugPrint("Image Load Error: $error");
+                              return const Icon(Icons.broken_image, size: 50, color: Colors.red);
+                            },
+                          )
+                          : null,
                       ),
               ),
             ),

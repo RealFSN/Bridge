@@ -1,7 +1,10 @@
 import 'package:bridge1/home.dart';
+import 'package:bridge1/intro_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:bridge1/sign_to.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
   // 1. التأكد من تهيئة كل أدوات فلاتر والـ Plugins قبل البدء
@@ -16,14 +19,26 @@ Future<void> main() async {
   }
 
   await debugPrintCameraDetails();
-
+  
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+    DeviceOrientation.portraitDown,
+  ]);
+  
+  bool hasSeenIntro = await checkIntroStatus();
+  
   runApp(
-    const MaterialApp(
+    MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Bridge',
-      home: HomeScreen(),
+      home: hasSeenIntro ? const HomeScreen() : const AppIntroScreen(),
     ),
   );
+}
+
+Future<bool> checkIntroStatus() async {
+  final prefs = await SharedPreferences.getInstance();
+  return prefs.getBool("hasSeenIntro") ?? false;
 }
 
 Future<void> debugPrintCameraDetails() async {
