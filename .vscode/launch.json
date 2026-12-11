@@ -4,17 +4,24 @@
     // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
     "version": "0.2.0",
     "configurations": [
-    
         {
             "name": "Bridge",
             "request": "launch",
             "type": "dart"
         },
         {
-            "name": "Bridge Mobile",
+            "name": "Bridge Mobile (debug)",
             "request": "launch",
             "type": "dart",
-            "deviceId": "R5CY53P1SJV"
+            "deviceId": "R5CY53P1SJV",
+            "flutterMode": "debug",
+        },
+        {
+            "name": "Bridge Mobile (release)",
+            "request": "launch",
+            "type": "dart",
+            "deviceId": "R5CY53P1SJV",
+            "flutterMode": "release"
         },
         {
             "name": "Bridge (profile mode)",
