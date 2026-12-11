@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:bridge1/donwloded.dart';
 import 'package:bridge1/home.dart';
+import 'package:bridge1/prediction_stream_smoother.dart';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:language_picker/language_picker.dart';
@@ -24,6 +24,7 @@ class SignToTextPage extends StatefulWidget {
 class _SignToTextPageState extends State<SignToTextPage> {
   CameraController? controller;
   int selectedCamera = 0;
+  int get rotationAngle => selectedCamera == 0 ? 90 : 180;
   Language _selectedLanguage = Languages.english;
   final ImagePicker _picker = ImagePicker();
 
@@ -49,9 +50,11 @@ class _SignToTextPageState extends State<SignToTextPage> {
 
   String _currentLetter = "WIP";
 
-  final int _confirmLetterFrameNumber = 5;
+  final int _confirmLetterFrameNumber = 10;
   int _frameCounter = 0;
   final int _spaceConfirmFramesNumber = 10;
+
+  PredictionStreamSmoother _predictionSmoother = PredictionStreamSmoother();
 
   @override
   void initState() {
@@ -94,7 +97,7 @@ class _SignToTextPageState extends State<SignToTextPage> {
     if (cameras.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("لم يتم العثور على كاميرات في الجهاز")),
+          const SnackBar(content: Text("We couldn't identify any cameras.")),
         );
       }
       return;
@@ -132,6 +135,7 @@ class _SignToTextPageState extends State<SignToTextPage> {
 
     await startCamera();
   }
+  
   // --- Streaming Logic using ApiService ---
   Future<void> _startRecordingAndStreaming() async {
     if (controller == null ||
@@ -140,6 +144,7 @@ class _SignToTextPageState extends State<SignToTextPage> {
 
     setState(() {
       _liveTranslationText = "";
+      _predictionSmoother.resetPredictionSmoother();
       _isRecording = true;
       _lastAudioUrl = null;
     });
@@ -151,38 +156,35 @@ class _SignToTextPageState extends State<SignToTextPage> {
           setState(() {
             if (_currentLetter != data["label"]) {
               _currentLetter = data["label"];
-              _frameCounter = 1;
-            } else {
-              _frameCounter++;
-              if (_currentLetter == "Nothing" && _frameCounter == _spaceConfirmFramesNumber) {
-                if (_liveTranslationText[_liveTranslationText.length - 1] != "_") {
-                  _liveTranslationText += "_";
-                }
-                _frameCounter = 0;
-              } else if (_currentLetter != "Nothing" && _frameCounter == _confirmLetterFrameNumber) {
-                _liveTranslationText += _currentLetter;
-                _frameCounter = 0;
-              }
             }
+            
+            _liveTranslationText = _predictionSmoother.addLetterForSmoothing(_currentLetter);
           });
         }
       },
-      onDone: () {
+      onDone: () async {
         debugPrint("WebSocket closed");
-        if (mounted && _isRecording) _stopRecording();
+        if (mounted && _isRecording) await _stopRecording();
       },
-      onError: (error) {
+      onError: (error) async {
         debugPrint("Streaming error: $error");
-        if (mounted && _isRecording) _stopRecording();
+        if (mounted && _isRecording) await _stopRecording();
       },
     );
+    
+    if (controller!.value.isStreamingImages) return;
     
     await controller!.startImageStream((CameraImage image) async {
       if (_isSendingFrame) return;
       _isSendingFrame = true;
       
       try {
-        final Uint8List imgData = await compute(processCameraImageInIsolate, image);
+        final int orientation = controller!.description.sensorOrientation;
+        
+        final Uint8List imgData = await compute(processCameraImageInIsolate, {
+          "image": image,
+          "sensorOrientation": orientation
+        });
         
         _apiService.sendFrame(imgData);
       } catch (e) {
@@ -193,17 +195,41 @@ class _SignToTextPageState extends State<SignToTextPage> {
     });
   }
 
-  void _stopRecording() {
+  Future<void> _stopRecording() async {
+    if (!_isRecording) return;
+    
     if (mounted) {
       setState(() {
         _isRecording = false;
-        _liveTranslationText = _liveTranslationText.replaceAll(RegExp(r"_"), " ");
       });
     }
+    
     _frameTimer?.cancel();
     _frameTimer = null;
-    _apiService.stopTranslationStream();
-    controller!.stopImageStream();
+    _apiService.stopTranslationStream();  
+    
+    if (controller != null && 
+        controller!.value.isInitialized &&
+        controller!.value.isStreamingImages) {
+      try {
+        controller!.stopImageStream();
+      } catch (e) {
+        debugPrint("Redundant stop or hardware error ignored:  $e");
+      }
+    }
+    
+    if (mounted && _liveTranslationText.isNotEmpty) {
+      _liveTranslationText = _liveTranslationText.replaceAll(RegExp(r"_"), " ");
+      
+      var response = await _apiService.processTextAndAudio(language: _selectedLanguage.name, text: _liveTranslationText);
+      var translatedText = response["translated_text"]!;
+      var audioUrl = response["audio_url"];
+      
+      setState(() {
+        _lastAudioUrl = audioUrl;
+        _liveTranslationText = translatedText;
+      });
+    }
   }
 
   // --- Other Methods ---
@@ -219,65 +245,13 @@ class _SignToTextPageState extends State<SignToTextPage> {
     }
   }
 
-  void _showLanguagePickerForUpload(String videoPath) async {
-    // showDialog(
-    //   context: context,
-    //   builder: (dialogContext) => Theme(
-    //     data: Theme.of(context).copyWith(primaryColor: primaryColor),
-    //     child: LanguagePickerDialog(
-    //       titlePadding: const EdgeInsets.all(15),
-    //       isSearchable: true,
-    //       title: const Text('Select Target Language'),
-    //       onValuePicked: (Language language) async {
-    //         setState(() => _selectedLanguage = language);
-            
-    //         if (_selectedSignLanguageId != null) {
-    //           print("This is shit");
-    //           await _uploadVideoToBackend(videoPath, _selectedSignLanguageId!);
-    //         }
-    //         Navigator.of(dialogContext).pop();
-
-    //         await Future.microtask(() {});
-    //         if (!mounted) return;
-
-    //         Navigator.push(
-    //           context,
-    //           MaterialPageRoute(
-    //             builder: (context) => ProcessingPage(
-    //               title: "Processing Video",
-    //               subtitle: "Translating to ${language.name}...",
-    //               requestFuture:
-    //                   _uploadVideoToBackend(videoPath, _selectedSignLanguageId!),
-    //               onSuccess: (result) {
-    //                 Navigator.pushReplacement(
-    //                   context,
-    //                   MaterialPageRoute(
-    //                     builder: (context) => TranslationResultPage(
-    //                         resultText: result.toString()),
-    //                   ),
-    //                 );
-    //               },
-    //             ),
-    //           ),
-    //         );
-    //       },
-    //       itemBuilder: (Language language) => Row(
-    //         children: [
-    //           const Icon(Icons.language, size: 20, color: primaryColor),
-    //           const SizedBox(width: 10),
-    //           Text("${language.name} (${language.isoCode.toUpperCase()})"),
-    //         ],
-    //       ),
-    //     ),
-    //   ),
-    // );
-    
+  void _showLanguagePickerForUpload(String videoPath) async {    
     showDialog(
       context: context,
       barrierDismissible: true,
       builder: (BuildContext dialogContext) {
         return const Center(
-          child: CircularProgressIndicator(),
+          child: CircularProgressIndicator(color: primaryColor, backgroundColor: Colors.white),
         );
       }
     );
@@ -322,10 +296,27 @@ class _SignToTextPageState extends State<SignToTextPage> {
     }
   }
 
-  void _onLanguageChanged(Language language) {
-    setState(() => _selectedLanguage = language);
+  void _onLanguageChanged(Language language) async {
+    if (_liveTranslationText == "" || _selectedLanguage == language) {
+      setState(() {
+        _selectedLanguage = language;
+      });
+      return;
+    }
     
-    _apiService.translateText(_liveTranslationText, language.name);
+    Map<String, String> result = await _apiService.processTextAndAudio(language: language.name, text: _liveTranslationText);
+    String? translatedText = result["translated_text"];
+    String? audioUrl = result["audio_url"];
+    
+    if (mounted) {
+      setState(() {
+        _selectedLanguage = language;
+        if (translatedText != null) {
+          _liveTranslationText = translatedText;
+        }
+        _lastAudioUrl = audioUrl;
+      });
+    }
   }
 
   void _openLanguagePickerDialog() {

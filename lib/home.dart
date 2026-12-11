@@ -1,3 +1,4 @@
+import 'package:bridge1/device_connection.dart';
 import 'package:bridge1/text_to.dart';
 import 'package:flutter/material.dart';
 import 'sign_to.dart'; // إذا كانت الصفحة في ملف منفصل
@@ -29,7 +30,7 @@ class HomeScreen extends StatelessWidget {
                 SizedBox(height: 10),
 
                 Text(
-                  "Bridge",
+                  "SignBridge",
                   style: TextStyle(
                     fontSize: 32,
                     fontWeight: FontWeight.w300,
@@ -156,6 +157,47 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
             ),
+            
+            const SizedBox(height: 25),
+            
+            InkWell(
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const DeviceConnectionPage())
+                );
+              },
+              borderRadius: BorderRadius.circular(25),
+              child: Container(
+                width: double.infinity,
+                margin: const EdgeInsets.symmetric(horizontal: 35),
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                decoration: BoxDecoration(
+                  color: Colors.grey[100],
+                  borderRadius: BorderRadius.circular(25),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.sensors_rounded,
+                      size: 22,
+                      color: Colors.grey[700],
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      "Connect External Device",
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey[700]
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 40),
           ],
         ),
       ),

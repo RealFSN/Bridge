@@ -4,19 +4,17 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:http_parser/http_parser.dart';
+import 'package:file_selector/file_selector.dart';
 
 class ApiService {
-  // --- Configuration ---
-  final String _host = "reforest-fervor-fresh.ngrok-free.dev";
+  final String _host = "6587645.xyz";
 
-  String get _httpsBaseUrl => "http://$_host";
-  String get _wsBaseUrl => "ws://$_host";
+  String get _httpsBaseUrl => "https://$_host";
+  String get _wsBaseUrl => "wss://$_host";
 
   WebSocketChannel? _wsChannel;
 
-  // ---------------------------------------------------------
-  // FUNCTION 1: Fetch Sign Languages
-  // ---------------------------------------------------------
   Future<Map<String, String>?> fetchSignLanguages() async {
     final Uri url = Uri.parse('$_httpsBaseUrl/get-sl-lang-names');
 
@@ -37,9 +35,6 @@ class ApiService {
     }
   }
 
-  // ---------------------------------------------------------
-  // FUNCTION 2: Sign Language Translation Stream (WebSocket)
-  // ---------------------------------------------------------
   void startTranslationStream({
     required String languageId,
     required Function(Map<String, dynamic>) onResult,
@@ -47,11 +42,10 @@ class ApiService {
     required Function(dynamic) onError,
   }) {
     try {
-      // تأكد أنك تستخدم ws:// وليس wss:// لأنك طلبت بدون s
       final String wsUrl = '$_wsBaseUrl/ws/sl/$languageId';
 
       _wsChannel = WebSocketChannel.connect(Uri.parse(wsUrl));
-
+      
       _wsChannel!.stream.listen(
         (message) {
           // تحويل الرسالة لنص سواء كانت String أو Bytes
@@ -79,12 +73,24 @@ class ApiService {
     }
   }
 
- // ---------------------------------------------------------
-  // FUNCTION: رفع الفيديو (Upload Video)
-  // ---------------------------------------------------------
+  void sendFrame(Uint8List frameData) {
+    if (_wsChannel != null && _wsChannel!.sink != null) {
+      _wsChannel!.sink.add(frameData);
+    } else {
+      debugPrint("Cannot send frame: WebSocket is not connected.");
+    }
+  }
+  
+  void stopTranslationStream() {
+    if (_wsChannel != null) {
+      _wsChannel!.sink.close();
+      _wsChannel = null;
+      debugPrint("WebSocket connection closed by user.");
+    }
+  }
+
   Future<String?> uploadVideo(String videoPath, String lang) async {
-    // ⚠️ التعديل هنا: استخدمنا _httpBaseUrl (بدون s) ليتوافق مع اختيارك
-    final String endpoint = "$_httpBaseUrl/upload-video/$lang";
+    final String endpoint = "$_httpsBaseUrl/upload-video/$lang";
     try {
       final File videoFile = File(videoPath);
       if (!await videoFile.exists()) {
@@ -113,7 +119,7 @@ class ApiService {
     }
   }
   
-  Future<List<String>> fetchSignSequence(String language, String text) async {
+  Future<Map<String, String>> fetchSignSequence(String language, String text) async {
     // Construct the URL matching your FastAPI route
     final Uri url = Uri.parse('$_httpsBaseUrl/get-sign-sequence/$language/$text');
 
@@ -125,11 +131,10 @@ class ApiService {
         final Map<String, dynamic> data = jsonDecode(response.body);
 
         // Extract the 'sequence' list and cast it to a List<String>
-        final List<dynamic> sequenceList = data['sequence'];
-        return sequenceList.map((url) => url.toString()).toList();
+        final Map<String, dynamic> imgMap = data['image_map'];
+        return imgMap.map((key, val) => MapEntry(key, _httpsBaseUrl + val.toString()));
       } else if (response.statusCode == 404) {
-        print('No images found for this text.');
-        return [];
+        return {};
       } else {
         throw Exception('Failed to load images. Status code: ${response.statusCode}');
       }
@@ -139,61 +144,66 @@ class ApiService {
     }
   }
 
-  // ---------------------------------------------------------
-  // NEW FUNCTION 3: تحويل الصوت إلى نص (OpenAI Whisper)
-  // ---------------------------------------------------------
-  Future<String> speechToText(String audioPath) async {
-    final url = Uri.parse("https://api.openai.com/v1/audio/transcriptions");
+  // Future<String> speechToText(String language, String audioPath) async {
+  //   var resultMap = await processBridge(language: language, text: null, audioPath: audioPath);
+  //   return resultMap["translated_text"].toString();
+  // }
+
+  // Future<String> translateText(String text, String targetLang) async {
+  //   var resultMap = await processBridge(language: targetLang, text: text, audioPath: null);
+  //   Map<String, String> results = {
+  //     "translated_text": resultMap[""] 
+  //   };
+  //   return resultMap["translated_text"].toString();
+  // }
+  
+  Future<Map<String, String>> processTextAndAudio({
+    required String language,
+    String? text,
+    XFile? audioFile
+  }) async {
     
-    var request = http.MultipartRequest("POST", url)
-      ..headers["Authorization"] = "Bearer $_openAiKey"
-      ..fields["model"] = "whisper-1"
-      ..files.add(await http.MultipartFile.fromPath('file', audioPath));
-
-    try {
-      final streamedResponse = await request.send();
-      final response = await http.Response.fromStream(streamedResponse);
-
-      if (response.statusCode == 200) {
-        return jsonDecode(response.body)['text'];
-      } else {
-        throw "فشل تحويل الصوت: ${response.statusCode}";
-      }
-    } catch (e) {
-      throw "خطأ في اتصال Whisper: $e";
+    if (text != null && audioFile != null) {
+      throw "Input Error";
     }
-  }
+    
+    var url = Uri.parse('$_httpsBaseUrl/process-bridge/');
 
-  // ---------------------------------------------------------
-  // NEW FUNCTION 4: الترجمة إلى لغة الإشارة (Google Gemini)
-  // ---------------------------------------------------------
-  Future<String> translateText(String text, String targetLang) async {
-    final url = Uri.parse("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-Flash Lite:generateContent?key=$_geminiKey");
+    // 1. Create the Multipart Request
+    var request = http.MultipartRequest('POST', url);
 
-    final prompt = "Translate this text to $targetLang"
-                   "Provide ONLY the translation NOTHING ELSE: $text";
+    // 2. Add text fields
+    request.fields['language'] = language;
+    if (text != null) {
+      request.fields['text'] = text;
+    }
 
-    final body = {
-      "contents": [{
-        "parts": [{"text": prompt}]
-      }]
-    };
+    // 3. Add audio file if it exists
+    if (audioFile != null) {
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'audio', // This must match the parameter name in your FastAPI code
+          audioFile.path,
+          filename: audioFile.name,
+          contentType: audioFile.mimeType == null ? null : MediaType.parse(audioFile.mimeType!),
+        ),
+      );
+    }
 
     try {
-      final response = await http.post(
-        url,
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode(body),
-      );
+      var streamedResponse = await request.send();
+      var response = await http.Response.fromStream(streamedResponse);
 
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        return data['candidates'][0]['content']['parts'][0]['text'].toString().trim();
-      } else {
-        throw "Gemini Error: ${response.statusCode}";
+        final Map<String, dynamic> data = jsonDecode(response.body);
+        return data.map((key, value) => MapEntry(key, value.toString()));
+      }
+      else {
+        throw "Invalid Response: ${response.body}";
       }
     } catch (e) {
-      throw "Error connecting to Gemini: $e";
+      print("Connection Exception: $e");
+      throw "Connection Error";
     }
   }
 }

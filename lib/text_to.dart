@@ -1,7 +1,7 @@
 import 'package:bridge1/api_service.dart';
 import 'package:bridge1/home.dart';
 import 'package:bridge1/processing_screen.dart';
-import 'package:bridge1/vedio.dart';
+import 'package:bridge1/video.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_sound/flutter_sound.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -10,10 +10,7 @@ import 'package:language_picker/language_picker.dart';
 import 'package:language_picker/languages.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:http/http.dart' as http;
-import 'dart:convert';
-import 'dart:io';
-import 'package:bridge1/translation_engine.dart';
+
 class VoiceTextToSignPage extends StatefulWidget {
   const VoiceTextToSignPage({super.key});
   @override
@@ -24,7 +21,6 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
   static const Color primaryColor = Color(0xFF00A896);
   static const Color secondaryBg = Color(0xFFF0FAFA);
 
-  final TranslationEngine _engine = TranslationEngine();
   final ApiService _apiService = ApiService();
 
   Language _selectedLanguage = Languages.english;
@@ -33,7 +29,6 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
 
   final FlutterSoundRecorder _recorder = FlutterSoundRecorder();
   bool isRecording = false;
-  String? _audioPath;
 
   Map<String, String> _signLanguages = {};
   String? _selectedSignLanguageId;
@@ -45,8 +40,8 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
     loadLanguages();
     _initRecorder();
   }
-
-    Future<void> loadLanguages() async {
+  
+  Future<void> loadLanguages() async {
     final fetchedLanguages = await _apiService.fetchSignLanguages();
 
     if (fetchedLanguages == null) {
@@ -80,12 +75,24 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
     }
   }
 
-  void _navigateToProcessing(String title, String subtitle, String input, bool isFile) async {
-    String textToProcess = isFile ? await _apiService.speechToText(input) : input;
-    Future<List<String>> translationTask = _apiService.fetchSignSequence(_selectedSignLanguageId!, textToProcess);
-    
-    _apiService.speechToText(input);
+  Future<Map<String, dynamic>> generateSequence(String? text, XFile? file) async {
+    String textToProcess = "";
 
+    if (file != null) {
+      var result = await _apiService.processTextAndAudio(language: "English", audioFile: file);
+      textToProcess = result["translated_text"]!;
+    } else if (text != null) {
+      var result = await _apiService.processTextAndAudio(language: "English", text: text);
+      textToProcess = result["translated_text"]!;
+    }
+
+    return {
+      "image_url_map": await _apiService.fetchSignSequence(_selectedSignLanguageId!, textToProcess),
+      "translated_text": textToProcess
+    };
+  }
+
+  void _navigateToProcessing(String title, String subtitle, { String? text, XFile? audioFile }) async {
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -93,15 +100,18 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
           title: title,
           subtitle: subtitle,
           // سيتعرف الـ ProcessingPage تلقائياً على النوع الجديد
-          requestFuture: translationTask, 
-          onSuccess: (imagesList) { // هنا imagesList أصبحت قائمة روابط الصور
+          requestFuture: generateSequence(text, audioFile),
+          onSuccess: (result) { // هنا imagesList أصبحت قائمة روابط الصور
             if (!mounted) return;
+            Map<String, String> imagesList = result["image_url_map"];
+            String translatedText = result["translated_text"];
+            
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(
                 builder: (context) => SignLanguageVideoPage(
-                  // نمرر القائمة كاملة لصفحة العرض
-                  imageSequence: imagesList, 
+                  imageSequence: imagesList,
+                  translatedSentence: translatedText,
                 ),
               ),
             );
@@ -115,13 +125,11 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
     try {
       const XTypeGroup typeGroup = XTypeGroup(
         label: 'audio',
-        extensions: <String>['mp3', 'wav', 'aac', 'm4a'],
+        extensions: <String>['wav', 'aac', 'm4a'],
       );
-      final XFile? file =
-          await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
+      final XFile? file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
       if (file != null) {
-        _navigateToProcessing(
-            "Processing Audio File", "Uploading to server...", file.path, true);
+        _navigateToProcessing("Processing Audio File", "Uploading to server...", audioFile: file);
       }
     } catch (e) {
       debugPrint("❌ File Selection Error: $e");
@@ -131,22 +139,22 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
   void _translateText() {
     final text = _textController.text.trim();
     if (text.isEmpty) return;
-    _navigateToProcessing("Processing Text", "Sending to AI Engine...", text, false);
+    _navigateToProcessing("Processing Text", "Sending to AI Engine...", text: text);
   }
 
   Future<void> _toggleRecording() async {
-    try {
+    try { 
       if (!isRecording) {
         final dir = await getTemporaryDirectory();
-        final path = '${dir.path}/voice_record.aac';
-        await _recorder.startRecorder(toFile: path, codec: Codec.aacADTS);
+        final path = '${dir.path}/voice_record.m4a';
+        await _recorder.startRecorder(toFile: path, codec: Codec.aacMP4);
         setState(() => isRecording = true);
       } else {
-        final path = await _recorder.stopRecorder();
         setState(() => isRecording = false);
+        final path = await _recorder.stopRecorder();
         if (path != null) {
-          _navigateToProcessing(
-              "Processing Voice", "Analyzing audio...", path, true);
+          XFile audioFile = XFile(path);
+          _navigateToProcessing("Processing Voice", "Analyzing audio...", audioFile: audioFile);
         }
       }
     } catch (e) {
@@ -267,94 +275,95 @@ class _VoiceTextToSignPageState extends State<VoiceTextToSignPage> {
         shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.vertical(bottom: Radius.circular(20))),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text("Input Language",
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 10),
-            _buildSignLanguageDropdown(),
-            const SizedBox(height: 25),
-            const Text("Type Your Message",
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 10),
-            Container(
-              decoration: BoxDecoration(
-                  color: secondaryBg,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Colors.grey.shade200)),
-              child: TextField(
-                controller: _textController,
-                maxLines: 12,
-                decoration: const InputDecoration(
-                    hintText: "Type your message here...",
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.all(20)),
-                onChanged: (val) =>
-                    setState(() => hasInput = val.trim().isNotEmpty),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text("Output Language",
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 10),
+              _buildSignLanguageDropdown(),
+              const SizedBox(height: 25),
+              const Text("Type Your Message",
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 10),
+              Container(
+                decoration: BoxDecoration(
+                    color: secondaryBg,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.grey.shade200)),
+                child: TextField(
+                  controller: _textController,
+                  maxLines: 12,
+                  decoration: const InputDecoration(
+                      hintText: "Type your message here...",
+                      border: InputBorder.none,
+                      contentPadding: EdgeInsets.all(20)),
+                  onChanged: (val) =>
+                      setState(() => hasInput = val.trim().isNotEmpty),
+                ),
               ),
-            ),
-            const SizedBox(height: 25),
-            SizedBox(
-              width: double.infinity,
-              height: 55,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor:
-                        hasInput ? primaryColor : Colors.grey.shade300,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(15)),
-                    elevation: 0),
-                onPressed: hasInput ? _translateText : null,
-                icon: const Icon(Icons.translate),
-                label: const Text("Translate Text",
-                    style:
-                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 25),
+              SizedBox(
+                width: double.infinity,
+                height: 55,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor:
+                          hasInput ? primaryColor : Colors.grey.shade300,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15)),
+                      elevation: 0),
+                  onPressed: hasInput ? _translateText : null,
+                  icon: const Icon(Icons.translate),
+                  label: const Text("Translate Text",
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
               ),
-            ),
-            const SizedBox(height: 15),
-            const Center(
-                child: Text("OR", style: TextStyle(color: Colors.grey))),
-            const SizedBox(height: 15),
-            SizedBox(
-              width: double.infinity,
-              height: 55,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: isRecording ? Colors.red : primaryColor,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(15)),
-                    elevation: 0),
-                onPressed: _toggleRecording,
-                icon: Icon(isRecording ? Icons.stop : Icons.mic),
-                label: Text(
-                    isRecording ? "Stop Recording" : "Start Voice Recording",
-                    style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 15),
+              const Center(child: Text("OR", style: TextStyle(color: Colors.grey))),
+              const SizedBox(height: 15),
+              SizedBox(
+                width: double.infinity,
+                height: 55,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: isRecording ? Colors.red : primaryColor,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15)),
+                      elevation: 0),
+                  onPressed: _toggleRecording,
+                  icon: Icon(isRecording ? Icons.stop : Icons.mic),
+                  label: Text(
+                      isRecording ? "Stop Recording" : "Start Voice Recording",
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
               ),
-            ),
-            const SizedBox(height: 15),
-            SizedBox(
-              width: double.infinity,
-              height: 55,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: primaryColor, width: 2),
-                    foregroundColor: primaryColor,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(15))),
-                onPressed: _pickAudioFile,
-                icon: const Icon(Icons.music_note),
-                label: const Text("Upload Audio File",
-                    style:
-                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 15),
+              SizedBox(
+                width: double.infinity,
+                height: 55,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: primaryColor, width: 2),
+                      foregroundColor: primaryColor,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15))),
+                  onPressed: _pickAudioFile,
+                  icon: const Icon(Icons.music_note),
+                  label: const Text("Upload Audio File",
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

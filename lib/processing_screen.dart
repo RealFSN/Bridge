@@ -28,15 +28,18 @@ class _ProcessingPageState extends State<ProcessingPage> {
   // داخل ملف ProcessingPage
 void _startProcessing() async {
   try {
-    // محاكاة انتظار الباك أند (ثانيتين مثلاً)
-    await Future.delayed(const Duration(seconds: 2));
-    final result = await widget.requestFuture;
+    final Map<String, dynamic> result = await widget.requestFuture;
+    
+    final Map<String, String> imgUrls = result["image_url_map"];
+    
+    for (String url in imgUrls.values) {
+      if (!mounted) return;
+      await precacheImage(NetworkImage(url), context);
+    }
 
     if (!mounted) return;
 
-    // استدعاء الوظيفة التي تحددها الصفحة السابقة (سواء فيديو أو نص)
-    widget.onSuccess(result); 
-
+    widget.onSuccess(result);
   } catch (error) {
      _showError("خطأ في الاتصال بالخادم: $error");
   }
@@ -45,11 +48,15 @@ void _startProcessing() async {
   void _showError(String error) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text("Error"),
         content: Text(error),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("OK"))
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              Navigator.of(context).pop();
+            } , child: const Text("OK"))
         ],
       ),
     );
